@@ -1,0 +1,603 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>問題表示</title>
+<style>
+  * { box-sizing: border-box; }
+  /* 背景色に合わせて文字色・強調色を切り替える（applySettings で上書き） */
+  :root {
+    --bg: linear-gradient(160deg, #0b1d3a 0%, #13315c 100%);
+    --fg: #fff;
+    --accent: #ffd23f;
+    --muted: rgba(255,255,255,.4);
+  }
+  html, body { margin: 0; height: 100%; }
+  body {
+    background: var(--bg);
+    color: var(--fg);
+    transition: background-color .3s;
+    user-select: none;   /* ダブルクリックで文字が選択されないように */
+    font-family: "Yu Gothic UI", "Meiryo", "Hiragino Sans", "Hiragino Kaku Gothic ProN", "Noto Sans JP", sans-serif;
+    font-weight: bold;
+    -webkit-tap-highlight-color: transparent;
+    padding: 5vh 6vw;
+    overflow: hidden;
+    cursor: default;
+  }
+  /* 縦に「番号・問題文・画像・ヒント・回答」を並べる。
+     文字の部分は縮まない（flex-shrink: 0）ので、入りきらないときは画像の方が小さくなる。 */
+  /* どの問題も同じ位置（上から）に出す。画像の有無や文の長さで位置が変わらないようにする */
+  #wrap {
+    height: 100%;
+    display: flex; flex-direction: column; justify-content: flex-start;
+    font-size: 56px;
+    padding-top: 4vh;
+  }
+  #number { flex: 0 0 auto; font-size: 0.6em; color: var(--accent); margin-bottom: 0.4em; min-height: 1.2em; }
+  #images {
+    flex: 0 1 auto; min-height: 0;
+    height: 45vh;
+    display: flex; gap: 2vw; justify-content: center; align-items: center;
+    margin-top: 0.4em;
+    opacity: 0; transition: opacity .4s;
+  }
+  #images.none { display: none; }
+  #images.show { opacity: 1; }
+  #images img {
+    flex: 0 1 auto; min-width: 0;
+    height: 100%; max-width: 100%;
+    object-fit: contain; border-radius: 8px;
+  }
+  #question { flex: 0 0 auto; line-height: 1.6; white-space: pre-wrap; word-break: break-all; min-height: 1.6em; }
+  /* まだ表示していない文字。見えないが場所は取るので、文字が増えても画像の大きさや位置が変わらない */
+  #rest { visibility: hidden; }
+  /* ヒント：出題時に見えない状態で場所を確保し、1つずつ表示する */
+  #hints { flex: 0 0 auto; margin-top: 0.4em; font-size: 0.6em; line-height: 1.5; }
+  #hints .h { opacity: 0; transform: translateX(-0.4em); transition: opacity .4s, transform .4s; }
+  #hints .h.show { opacity: 1; transform: none; }
+  #hints .h .label { color: var(--accent); margin-right: 0.4em; }
+  /* 回答はどの問題も画面の下に出す（margin-top: auto で残りの空きを上に回す） */
+  #answer {
+    flex: 0 0 auto;
+    margin-top: auto; padding-top: 0.3em; padding-bottom: 2vh;
+    font-size: 1.1em; color: var(--accent);
+    opacity: 0; transform: translateY(0.4em); transition: opacity .4s, transform .4s;
+  }
+  #answer.none { display: none; }
+  #answer.show { opacity: 1; transform: none; }
+  #answer::before { content: "A. "; color: var(--fg); }
+  /* 画像の全画面表示 */
+  #overlay {
+    position: fixed; inset: 0; z-index: 10;
+    background: #000;
+    display: flex; gap: 1vw; justify-content: center; align-items: center;
+    padding: 2vh 2vw;
+    opacity: 0; pointer-events: none; transition: opacity .3s;
+  }
+  #overlay.show { opacity: 1; pointer-events: auto; }
+  #overlay .imgs { width: 100%; height: 100%; display: flex; gap: 1vw; justify-content: center; align-items: center; }
+  #overlay img { flex: 1 1 0; min-width: 0; height: 100%; object-fit: contain; }
+  /* 画像を全画面表示しているときに回答を出す場合は、画像の上に字幕のように重ねる */
+  #overlay .caption {
+    position: absolute; left: 50%; bottom: 5vh; transform: translateX(-50%);
+    max-width: 90vw; padding: 0.3em 1em; border-radius: 0.3em;
+    background: rgba(0,0,0,.72); color: #ffd23f; font-size: 64px; white-space: pre-wrap; text-align: center;
+    opacity: 0; transition: opacity .4s;
+  }
+  #overlay .caption::before { content: "A. "; color: #fff; }
+  #overlay .caption.show { opacity: 1; }
+  /* 全画面画像のトピック：トピックの文字を画像の上（画面中央）に重ねる */
+  #overlay .otitle {
+    position: absolute; left: 50%; top: 50%; transform: translate(-50%, -50%);
+    max-width: 90vw; padding: 0.4em 1.2em; border-radius: 0.3em;
+    background: rgba(0,0,0,.6); color: #fff; text-align: center;
+  }
+  #overlay .otitle .t {
+    font-size: 1.4em; line-height: 1.4; white-space: pre-wrap; word-break: break-all;
+    padding: 0.2em 0.6em; border-top: 0.08em solid #ffd23f; border-bottom: 0.08em solid #ffd23f;
+  }
+  #overlay .otitle .s { margin-top: 0.5em; font-size: 0.7em; color: #ffd23f; white-space: pre-wrap; }
+  #overlay .otitle .t:empty, #overlay .otitle .s:empty { display: none; }
+  /* 正解（○）・不正解（×）の印 */
+  #judge { position: fixed; inset: 0; z-index: 15; display: flex; align-items: center; justify-content: center; pointer-events: none; }
+  #judge .mark { position: relative; width: 56vmin; height: 56vmin; opacity: 0; filter: drop-shadow(0 0 1.2vmin rgba(0,0,0,.5)); }
+  #judge.show .mark { animation: pop 1.8s ease forwards; }
+  #judge .mark.ok { border: 7vmin solid #e11d48; border-radius: 50%; }
+  #judge .mark.ng::before, #judge .mark.ng::after {
+    content: ''; position: absolute; left: 50%; top: 50%;
+    width: 8vmin; height: 68vmin; background: #2563eb; border-radius: 2vmin;
+  }
+  #judge .mark.ng::before { transform: translate(-50%, -50%) rotate(45deg); }
+  #judge .mark.ng::after { transform: translate(-50%, -50%) rotate(-45deg); }
+  @keyframes pop {
+    0% { opacity: 0; transform: scale(.4); }
+    15% { opacity: 1; transform: scale(1.1); }
+    25% { transform: scale(1); }
+    80% { opacity: 1; }
+    100% { opacity: 0; transform: scale(1); }
+  }
+  #toast {
+    position: fixed; left: 50%; bottom: 4vh; transform: translateX(-50%); z-index: 20;
+    background: rgba(0,0,0,.75); color: #fff; font-size: 18px; font-weight: normal;
+    padding: 10px 20px; border-radius: 8px;
+    opacity: 0; pointer-events: none; transition: opacity .4s;
+  }
+  #toast.show { opacity: 1; }
+  /* トピック（問題の間の見出し）：画面中央に大きく表示 */
+  #topic {
+    position: fixed; inset: 0; z-index: 5;
+    background: var(--bg);
+    display: flex; flex-direction: column; align-items: center; justify-content: center; text-align: center;
+    padding: 5vh 6vw;
+    opacity: 0; pointer-events: none; transition: opacity .5s;
+  }
+  #topic.show { opacity: 1; }
+  #topic .title {
+    font-size: 1.4em; line-height: 1.4; white-space: pre-wrap; word-break: break-all;
+    padding: 0.3em 0.8em; border-top: 0.08em solid var(--accent); border-bottom: 0.08em solid var(--accent);
+    transform: scale(.92); transition: transform .6s;
+  }
+  #topic.show .title { transform: none; }
+  #topic .sub { margin-top: 0.8em; font-size: 0.7em; color: var(--accent); white-space: pre-wrap; }
+  #topic .sub:empty, #topic .title:empty { display: none; }
+  /* トピックの画像：文字の下に横並び。高さは「画像サイズ」（画面の高さに対する%）まで */
+  #topic .timgs { display: flex; gap: 2vw; justify-content: center; align-items: center; margin-top: 0.6em; max-width: 100%; min-height: 0; }
+  #topic .timgs:empty { display: none; }
+  #topic .timgs img { max-width: 100%; min-width: 0; object-fit: contain; border-radius: 10px; flex: 0 1 auto; }
+  #waiting { position: fixed; bottom: 12px; right: 16px; font-size: 13px; font-weight: normal; color: var(--muted); }
+</style>
+</head>
+<body>
+<div id="wrap">
+  <div id="number"></div>
+  <div id="question"><span id="text"></span><span id="rest"></span></div>
+  <div id="images" class="none"></div>
+  <div id="hints"></div>
+  <div id="answer" class="none"></div>
+</div>
+<div id="topic"><div class="title"></div><div class="timgs"></div><div class="sub"></div></div>
+<div id="overlay" title="クリックで閉じる"></div>
+<div id="judge"><div class="mark"></div></div>
+<div id="waiting">問題作成ツールからの操作を待っています（F11で全画面）</div>
+<div id="toast"></div>
+
+<script>
+const $ = id => document.getElementById(id);
+let chars = [];     // 絵文字などを正しく1文字として扱うため配列化
+let shown = 0;
+let timer = null;
+let speed = 150;
+let imgTiming = 'start';
+
+// 出題の進み具合
+//   'idle'     … 何も出していない
+//   'before'   … 「問題の直前」の音声を再生中（鳴り終わったら問題文を出す）
+//   'question' … 問題文を表示中
+let phase = 'idle';
+let current = null;      // いま出題中の問題（play メッセージの中身）
+let completed = false;   // 問題文を最後まで出したか
+
+// ---------- 音声 ----------
+const players = { before: new Audio(), during: new Audio(), after: new Audio(), judge: new Audio() };
+let volume = 0.8;
+function playClip(a, src, loop = false) {
+  a.pause();
+  a.src = src;
+  a.loop = loop;
+  a.volume = volume;
+  a.currentTime = 0;
+  return a.play().catch(() => {});
+}
+function stopClip(a) {
+  a.onended = null; a.onerror = null;
+  a.pause();
+  a.removeAttribute('src');
+  a.load();
+}
+function stopQuestionAudio() { for (const k of ['before', 'during', 'after']) stopClip(players[k]); }
+
+// 問題の音声が鳴っているかを問題作成ツールに知らせる（Space キーで音楽を止めるため）
+let lastAudioState = null;
+function reportAudioState() {
+  const on = ['before', 'during', 'after'].some(k => !players[k].paused && players[k].getAttribute('src'));
+  if (on === lastAudioState) return;
+  lastAudioState = on;
+  notifyOpener({ type: 'audioState', playing: on });
+}
+for (const k of ['before', 'during', 'after']) {
+  for (const ev of ['play', 'playing', 'pause', 'ended', 'emptied']) players[k].addEventListener(ev, reportAudioState);
+}
+
+// 標準の正解音（ピンポーン）・不正解音（ブブー）をその場で作る
+let actx = null;
+function synth(ok) {
+  actx ||= new AudioContext();
+  const t0 = actx.currentTime + 0.02;
+  const out = actx.createGain();
+  out.gain.value = volume * (ok ? 0.5 : 0.25);
+  out.connect(actx.destination);
+  const tone = (freq, start, dur, type) => {
+    const o = actx.createOscillator();
+    const g = actx.createGain();
+    o.type = type;
+    o.frequency.value = freq;
+    g.gain.setValueAtTime(0.0001, t0 + start);
+    g.gain.exponentialRampToValueAtTime(1, t0 + start + 0.01);
+    g.gain.setValueAtTime(1, t0 + start + dur * 0.6);
+    g.gain.exponentialRampToValueAtTime(0.0001, t0 + start + dur);
+    o.connect(g).connect(out);
+    o.start(t0 + start);
+    o.stop(t0 + start + dur + 0.05);
+  };
+  if (ok) { tone(1318.5, 0, 0.4, 'sine'); tone(1046.5, 0.22, 0.9, 'sine'); }   // ピン・ポーン
+  else { tone(110, 0, 0.3, 'square'); tone(110, 0.36, 0.6, 'square'); }       // ブッ・ブー
+}
+function playJudgeSound(ok, src) {
+  if (src) playClip(players.judge, src);
+  else synth(ok);
+}
+
+// ---------- 画像 ----------
+// 画像は出題時に場所だけ確保し（レイアウトが途中でずれないように）、タイミングが来たら表示する
+function setImages(list) {
+  const box = $('images');
+  box.innerHTML = '';
+  box.classList.remove('show');
+  box.classList.toggle('none', !list.length);
+  for (const src of list) {
+    const img = document.createElement('img');
+    img.src = src;
+    img.alt = '';
+    // 枚数に応じて1枚あたりの最大幅を決める
+    img.style.maxWidth = `calc((100% - ${list.length - 1} * 2vw) / ${list.length})`;
+    box.appendChild(img);
+  }
+}
+// 問題の設定で「全画面で表示」のときは、出題した時点から画像を全画面に出し、
+// 次の問題へ進むまで（またはクリアするまで）出したままにする
+let imgFull = false;
+let pinned = false;   // true の間はクリック・Esc では閉じない
+function showImages() {
+  if (imgFull) return;   // 全画面の画像は出題時にすでに出している
+  if ($('images').children.length) $('images').classList.add('show');
+}
+function setImageSize(vh) { $('images').style.height = (vh || 45) + 'vh'; }
+
+// ---------- ヒント ----------
+function setHints(list) {
+  const box = $('hints');
+  box.innerHTML = '';
+  list.forEach((text, i) => {
+    const d = document.createElement('div');
+    d.className = 'h';
+    const label = document.createElement('span');
+    label.className = 'label';
+    label.textContent = `💡ヒント${i + 1}`;
+    d.append(label, text);
+    box.appendChild(d);
+  });
+}
+function showHint(i) { $('hints').children[i]?.classList.add('show'); }
+
+// ---------- 正解・不正解の印 ----------
+function showJudge(ok) {
+  const j = $('judge');
+  j.querySelector('.mark').className = 'mark ' + (ok ? 'ok' : 'ng');
+  j.classList.remove('show');
+  void j.offsetWidth;   // アニメーションを最初からやり直す
+  j.classList.add('show');
+}
+
+// 問題作成ツールへ知らせる（パソコン版は別ウィンドウ、携帯版は埋め込み先のページ）
+function notifyOpener(msg) {
+  if (window.opener && !window.opener.closed) window.opener.postMessage(msg, '*');
+  else if (EMBEDDED) window.parent.postMessage(msg, '*');
+}
+
+// 携帯では、画面に触れたときに音を鳴らせる状態にしておく（iPhone などは触れた後でないと音が出ない）
+const SILENT = 'data:audio/wav;base64,UklGRiQAAABXQVZFZm10IBAAAAABAAEAQB8AAIA+AAACABAAZGF0YQAAAAA=';
+let audioUnlocked = false;
+window.unlockAudio = () => {
+  if (audioUnlocked) return;
+  audioUnlocked = true;
+  for (const a of Object.values(players)) {
+    if (a.getAttribute('src')) continue;
+    a.src = SILENT;
+    a.play().then(() => { if (a.src === SILENT) { a.pause(); a.removeAttribute('src'); a.load(); } }).catch(() => {});
+  }
+  try { actx ||= new AudioContext(); actx.resume(); } catch {}
+};
+
+// 画像の全画面表示（問題文の上に重ねて表示）
+function openOverlay(list) {
+  const ov = $('overlay');
+  ov.innerHTML = '';
+  const imgs = document.createElement('div');
+  imgs.className = 'imgs';
+  for (const src of list) {
+    const img = document.createElement('img');
+    img.src = src; img.alt = '';
+    imgs.appendChild(img);
+  }
+  const caption = document.createElement('div');
+  caption.className = 'caption';
+  ov.append(imgs, caption);
+  ov.classList.add('show');
+  notifyOpener({ type: 'imgFullState', on: true, pinned });
+}
+// force = false のときは、問題の設定で常に全画面にしている画像（pinned）は閉じない
+function closeOverlay(force = false) {
+  if (!$('overlay').classList.contains('show')) return false;
+  if (pinned && !force) return false;
+  pinned = false;
+  $('overlay').classList.remove('show');
+  notifyOpener({ type: 'imgFullState', on: false });
+  return true;
+}
+// Esc キー（main.js から呼ばれる）：画像の全画面表示を閉じられたら true を返す
+window.handleEscape = () => closeOverlay();
+
+// 画面下に短いお知らせを出す（全画面にしたときの解除方法の案内など）
+let toastTimer = null;
+window.showToast = text => {
+  const t = $('toast');
+  t.textContent = text;
+  t.classList.add('show');
+  clearTimeout(toastTimer);
+  toastTimer = setTimeout(() => t.classList.remove('show'), 3000);
+};
+$('overlay').addEventListener('click', e => { if (closeOverlay()) e.stopPropagation(); });
+
+// 携帯版（問題作成画面の中に埋め込んで表示）のときは、画面の大きさに合わせて文字を拡大・縮小する
+// （パソコンの 1280×720 の表示ウィンドウと同じ見た目の割合にする）
+const EMBEDDED = !window.opener && window.parent !== window;
+let baseFont = 56;
+function fontScale() { return EMBEDDED ? Math.min(innerWidth / 1280, innerHeight / 720) : 1; }
+function applyFont() { $('wrap').style.fontSize = Math.max(12, Math.round(baseFont * fontScale())) + 'px'; }
+if (EMBEDDED) addEventListener('resize', applyFont);
+function applySettings(s) {
+  if (!s) return;
+  speed = s.speed ?? speed;
+  if (s.fontSize) { baseFont = s.fontSize; applyFont(); }
+  if (s.bg) applyBackground(s.bg);
+  if (s.volume != null) {
+    volume = Math.min(1, Math.max(0, s.volume / 100));
+    for (const a of Object.values(players)) a.volume = volume;
+  }
+}
+
+// 背景色を設定し、明るい背景なら文字を濃い色に切り替える
+function applyBackground(bg) {
+  const root = document.documentElement.style;
+  const m = /^#([0-9a-f]{6})$/i.exec(bg);
+  if (!m) {   // 'default'：標準の紺グラデーション
+    ['--bg', '--fg', '--accent', '--muted'].forEach(v => root.removeProperty(v));
+    return;
+  }
+  const n = parseInt(m[1], 16);
+  const [r, g, b] = [n >> 16 & 255, n >> 8 & 255, n & 255];
+  const light = (0.299 * r + 0.587 * g + 0.114 * b) > 150;
+  root.setProperty('--bg', bg);
+  root.setProperty('--fg', light ? '#1a1a1a' : '#fff');
+  root.setProperty('--accent', light ? '#c2410c' : '#ffd23f');
+  root.setProperty('--muted', light ? 'rgba(0,0,0,.4)' : 'rgba(255,255,255,.4)');
+}
+
+function report() { notifyOpener({ type: 'progress', shown, total: chars.length }); }
+
+function renderText() {
+  $('text').textContent = chars.slice(0, shown).join('');
+  $('rest').textContent = chars.slice(shown).join('');
+}
+
+function tick() {
+  if (shown >= chars.length) { onTextComplete(); return; }
+  shown++;
+  renderText();
+  report();
+  timer = setTimeout(tick, speed);
+}
+function stop() { clearTimeout(timer); timer = null; }
+
+// 問題文を出し始める（「問題の直前」の音声が鳴り終わったとき、または音声がないときはすぐ）
+function startQuestion() {
+  if (phase !== 'before') return;
+  phase = 'question';
+  stopClip(players.before);
+  if (imgTiming === 'start') showImages();
+  if (current.audio?.during) playClip(players.during, current.audio.during, !!current.duringLoop);
+  if (current.instant) {
+    shown = chars.length;
+    renderText();
+    onTextComplete();
+  } else {
+    timer = setTimeout(tick, speed);
+  }
+}
+// 問題文を最後まで出したとき
+function onTextComplete() {
+  stop();
+  if (completed) return;
+  completed = true;
+  shown = chars.length;
+  renderText();
+  if (imgTiming === 'after') showImages();
+  if (current?.audio?.after) playClip(players.after, current.audio.after);
+  report();
+}
+
+// トピックの表示・非表示（文字サイズは問題文と同じ設定を基準にする）
+function showTopic(title, sub, imgs, imgSize) {
+  const t = $('topic');
+  t.style.fontSize = $('wrap').style.fontSize || '56px';
+  t.querySelector('.title').textContent = title || '';
+  t.querySelector('.sub').textContent = sub || '';
+  // 画像（任意）はトピックの文字の下に並べる
+  const box = t.querySelector('.timgs');
+  box.innerHTML = '';
+  const list = Array.isArray(imgs) ? imgs : [];
+  const h = Math.min(90, Math.max(10, Number(imgSize) || 45));
+  for (const src of list) {
+    const img = document.createElement('img');
+    img.src = src; img.alt = '';
+    img.style.maxHeight = h + 'vh';
+    img.style.maxWidth = Math.floor(88 / list.length) + 'vw';
+    box.appendChild(img);
+  }
+  t.classList.add('show');
+}
+function hideTopic() { $('topic').classList.remove('show'); }
+
+function clearAll() {
+  hideTopic();
+  pinned = false;
+  imgFull = false;
+  stop();
+  stopQuestionAudio();
+  phase = 'idle';
+  current = null;
+  completed = false;
+  chars = []; shown = 0;
+  renderText();
+  $('number').textContent = '';
+  $('answer').textContent = '';
+  $('answer').classList.remove('show');
+  $('answer').classList.add('none');
+  setImages([]);
+  setHints([]);
+}
+
+window.addEventListener('message', e => {
+  const m = e.data || {};
+  $('waiting').style.display = 'none';
+  switch (m.type) {
+    case 'settings': applySettings(m.settings); break;
+    case 'play':
+      closeOverlay(true);
+      clearAll();
+      applySettings(m.settings);
+      current = m;
+      chars = Array.from(m.question || '');
+      renderText();   // 全文を見えない状態で置き、場所を確保
+      $('number').textContent = m.number ? `Q${m.number}` : '';
+      // ヒントと回答も見えない状態で場所を確保しておく
+      setHints(Array.isArray(m.hints) ? m.hints : []);
+      $('answer').textContent = m.answer || '';
+      $('answer').classList.toggle('none', !m.answer);
+      imgTiming = m.imgTiming || 'start';
+      imgFull = !!m.imgFull && Array.isArray(m.imgs) && m.imgs.length > 0;
+      // 全画面表示の問題では、問題文の下には画像を置かず、出題した時点から全画面で出したままにする
+      setImages(!imgFull && Array.isArray(m.imgs) ? m.imgs : []);
+      setImageSize(m.imgSize);
+      if (imgFull) { pinned = true; openOverlay(m.imgs); }
+      phase = 'before';
+      if (m.audio?.before) {
+        // 「問題の直前」の音声が鳴り終わってから問題文を出す
+        players.before.onended = startQuestion;
+        players.before.onerror = startQuestion;
+        playClip(players.before, m.audio.before).then(() => { if (players.before.paused && phase === 'before' && !players.before.ended) startQuestion(); });
+      } else {
+        startQuestion();
+      }
+      break;
+    case 'pause':
+      stop();
+      if (phase === 'before') players.before.pause();
+      players.during.pause();
+      break;
+    case 'resume':
+      if (phase === 'before') { players.before.play().catch(startQuestion); break; }
+      if (phase === 'question' && !completed && !timer) timer = setTimeout(tick, speed);
+      if (players.during.getAttribute('src') && players.during.paused && !players.during.ended) players.during.play().catch(() => {});
+      break;
+    case 'full':
+      if (phase === 'before') {   // 直前の音声を飛ばして全文を出す
+        current.instant = true;
+        startQuestion();
+      } else if (phase === 'question') {
+        onTextComplete();
+      }
+      break;
+    case 'answer':
+      stopClip(players.during);
+      showImages();
+      if (m.answer) {
+        $('answer').textContent = m.answer;
+        $('answer').classList.remove('none');
+        $('answer').classList.add('show');
+        // 画像を全画面表示中なら、画像は閉じずに回答を字幕のように重ねる
+        const cap = document.querySelector('#overlay.show .caption');
+        if (cap) {
+          cap.style.fontSize = Math.round(parseFloat($('wrap').style.fontSize || '56') * 1.1) + 'px';
+          cap.textContent = m.answer;
+          cap.classList.add('show');
+        }
+      }
+      break;
+    case 'topic':
+      closeOverlay(true);
+      clearAll();
+      applySettings(m.settings);
+      {
+        // 「全画面で表示」のトピックは、出した時点から画像を全画面にし、次へ進むまで出したままにする
+        const timgs = Array.isArray(m.imgs) ? m.imgs : [];
+        const full = !!m.imgFull && timgs.length > 0;
+        showTopic(m.title, m.sub, full ? [] : timgs, m.imgSize);
+        if (full) {
+          imgFull = true; pinned = true; openOverlay(timgs);
+          // トピックの文字も画像の上に重ねて出す
+          if ((m.title || '').trim() || (m.sub || '').trim()) {
+            const box = document.createElement('div'); box.className = 'otitle';
+            box.style.fontSize = $('wrap').style.fontSize || '56px';
+            const t = document.createElement('div'); t.className = 't'; t.textContent = m.title || '';
+            const s = document.createElement('div'); s.className = 's'; s.textContent = m.sub || '';
+            box.append(t, s);
+            $('overlay').appendChild(box);
+          }
+        }
+      }
+      break;
+    case 'hint': showHint(m.index); break;
+    case 'stopAudio':   // 問題文を出し終わった後に鳴っている音楽を止める
+      stopClip(players.during);
+      stopClip(players.after);
+      if (phase === 'before') startQuestion();   // 直前の音声なら止めて問題文へ進む
+      break;
+    case 'judge':
+      stopClip(players.during);
+      showJudge(!!m.ok);
+      playJudgeSound(!!m.ok, m.sound);
+      break;
+    case 'testSound': playJudgeSound(!!m.ok, m.sound); break;
+    case 'clear': closeOverlay(true); clearAll(); break;
+    case 'imgFull': openOverlay(Array.isArray(m.imgs) ? m.imgs : []); break;
+    case 'imgFullClose': closeOverlay(); break;
+    case 'imgSize': setImageSize(m.size); break;
+  }
+});
+
+if (EMBEDDED) {
+  // 携帯版：画面をタップすると Space キーと同じ（出題 → 回答表示 → 次の問題へ）
+  document.addEventListener('click', () => { window.unlockAudio(); notifyOpener({ type: 'key', key: ' ' }); });
+} else {
+  // ダブルクリックで全画面の切り替え（問題作成ツール経由でアプリ本体に頼む）
+  document.addEventListener('dblclick', () => notifyOpener({ type: 'toggleFullscreen' }));
+}
+
+// 表示ウィンドウで押されたショートカットキーを問題作成ツールへ転送
+document.addEventListener('keydown', e => {
+  // F11 と Esc はアプリ本体（main.js）が処理する
+  if (e.ctrlKey || e.metaKey || e.altKey || e.repeat) return;
+  const k = e.key.toLowerCase();
+  if (![' ', 'f', 'a', 'c', 'n', 'i', 'h', 'o', 'x'].includes(k)) return;
+  e.preventDefault();
+  notifyOpener({ type: 'key', key: e.key });
+});
+
+// 開いた側に準備完了を通知
+notifyOpener({ type: 'ready' });
+</script>
+</body>
+</html>
