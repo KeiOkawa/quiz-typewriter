@@ -260,6 +260,7 @@
 <div id="stage">
   <div id="stagebar">
     <button id="sbBack">✕ 編集</button>
+    <button id="sbFirst">⏮ 最初</button>
     <button id="sbPrev">◀ 前</button>
     <span id="sbInfo"></span>
     <button id="sbGo">進む ▶</button>
@@ -1034,6 +1035,8 @@ function setupStage() {
   const tap = (id, fn) => $(id).addEventListener('click', () => { unlockStageAudio(); fn(); updateStageInfo(); });
   tap('sbBack', hideStage);
   tap('sbGo', () => handleShortcut(' '));
+  // 最初の問題（またはトピック）に戻る。出題の途中で押し間違えないよう確認する
+  tap('sbFirst', () => { if (current > 0 && !confirm('最初に戻りますか？')) return; select(0); $('clearBtn').onclick(); });
   tap('sbPrev', () => { if (current > 0) { select(current - 1); $('clearBtn').onclick(); } });
   tap('sbHint', () => $('hintBtn').onclick());
   tap('sbOk', () => judge(true));
