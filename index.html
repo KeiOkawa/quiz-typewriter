@@ -1,0 +1,1128 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>問題作成ツール</title>
+<!-- 携帯版（ホーム画面に追加して使う）用の設定。パソコンのアプリでは使われない -->
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="apple-touch-icon" href="icon-180.png">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="クイズ表示">
+<meta name="theme-color" content="#1f2937">
+<style>
+  :root {
+    --bg: #f4f5f7; --panel: #fff; --text: #222; --muted: #777;
+    --accent: #2563eb; --danger: #dc2626; --ok: #16a34a; --border: #d9dce1;
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; font-family: "Yu Gothic UI", "Meiryo", sans-serif; background: var(--bg); color: var(--text); }
+  header { display: flex; align-items: center; gap: 12px; padding: 10px 16px; background: #1f2937; color: #fff; }
+  header h1 { font-size: 18px; margin: 0; flex: 1; }
+  #status { font-size: 13px; padding: 4px 10px; border-radius: 12px; background: #4b5563; }
+  #status.on { background: var(--ok); }
+  main { display: grid; grid-template-columns: 300px 1fr; gap: 16px; padding: 16px; height: calc(100vh - 52px); }
+  .panel { background: var(--panel); border: 1px solid var(--border); border-radius: 8px; padding: 14px; display: flex; flex-direction: column; min-height: 0; }
+  .panel h2 { font-size: 15px; margin: 0 0 10px; }
+  #list { list-style: none; margin: 0; padding: 0; overflow-y: auto; flex: 1; }
+  #list li { padding: 8px 10px; border: 1px solid var(--border); border-radius: 6px; margin-bottom: 6px; cursor: pointer; font-size: 14px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  #list li:hover { background: #eef2ff; }
+  #list li.selected { border-color: var(--accent); background: #dbeafe; }
+  /* トピック（問題の間に入れる区切り・見出し） */
+  #list li.topic { background: #fef3c7; border-left: 5px solid #f59e0b; font-weight: bold; }
+  #list li.topic.selected { background: #fde68a; border-color: #d97706; }
+  button.topic-btn { background: #fef3c7; border-color: #f59e0b; }
+  body.editing-topic .q-only { display: none; }
+  body:not(.editing-topic) .topic-only { display: none; }
+  #list li .no { color: var(--muted); margin-right: 6px; }
+  .row { display: flex; gap: 8px; flex-wrap: wrap; margin-top: 10px; }
+  button { font: inherit; font-size: 14px; padding: 8px 14px; border: 1px solid var(--border); border-radius: 6px; background: #fff; cursor: pointer; }
+  button:hover { background: #f0f0f0; }
+  button.primary { background: var(--accent); color: #fff; border-color: var(--accent); }
+  button.primary:hover { background: #1d4ed8; }
+  button.danger { color: var(--danger); }
+  button.big { font-size: 16px; padding: 12px 20px; }
+  label { font-size: 13px; color: var(--muted); display: block; margin: 10px 0 4px; }
+  textarea, input[type=text] { width: 100%; font: inherit; font-size: 16px; padding: 8px; border: 1px solid var(--border); border-radius: 6px; }
+  textarea { resize: vertical; }
+  /* 問題文は常に7行分以上の高さを確保（行の高さ×7 ＋ 上下の余白と枠線） */
+  #question { line-height: 1.5; height: calc(7 * 1.5em + 18px); min-height: calc(7 * 1.5em + 18px); }
+  .right { overflow-y: auto; }
+  .controls { border-top: 1px solid var(--border); margin-top: 16px; padding-top: 12px; }
+  .settings { display: flex; gap: 20px; flex-wrap: wrap; align-items: center; font-size: 14px; }
+  .settings input[type=range] { vertical-align: middle; }
+  #progress { font-size: 13px; color: var(--muted); margin-top: 8px; min-height: 18px; }
+  .hint { font-size: 12px; color: var(--muted); margin-top: 8px; line-height: 1.6; }
+  kbd { background: #eee; border: 1px solid #ccc; border-radius: 3px; padding: 0 4px; font-size: 11px; }
+  .imgbox { border: 2px dashed var(--border); border-radius: 6px; padding: 10px; text-align: center; color: var(--muted); font-size: 13px; }
+  .imgbox.drag { border-color: var(--accent); background: #eef2ff; }
+  .imgbox .row { justify-content: center; align-items: center; }
+  #thumbs { display: flex; gap: 8px; justify-content: center; flex-wrap: wrap; }
+  .thumb { width: 150px; border: 1px solid var(--border); border-radius: 6px; padding: 4px; background: #fafafa; }
+  .thumb img { width: 100%; height: 100px; object-fit: contain; display: block; }
+  .thumbbar { display: flex; justify-content: space-between; margin-top: 4px; }
+  .thumbbar button { padding: 2px 8px; font-size: 12px; }
+  .thumbbar .no { font-size: 12px; color: var(--muted); align-self: center; }
+  .bgrow { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; margin-top: 12px; font-size: 14px; }
+  #palette { display: flex; gap: 6px; flex-wrap: wrap; }
+  .swatch { width: 30px; height: 30px; padding: 0; border-radius: 50%; border: 2px solid var(--border); cursor: pointer; }
+  .swatch:hover { transform: scale(1.12); background-clip: padding-box; }
+  .swatch.selected { border-color: var(--accent); box-shadow: 0 0 0 2px #fff, 0 0 0 4px var(--accent); }
+  .bgrow .custom { display: inline-flex; align-items: center; gap: 6px; margin: 0; color: inherit; font-size: 14px; cursor: pointer; }
+  .bgrow input[type=color] { width: 36px; height: 30px; padding: 0; border: 1px solid var(--border); border-radius: 6px; cursor: pointer; background: none; }
+  .hintrow { display: flex; align-items: center; gap: 8px; margin-bottom: 6px; }
+  .hintrow .no { width: 4.5em; font-size: 13px; color: var(--muted); flex: none; }
+  .audiobox, .soundset { border: 1px solid var(--border); border-radius: 6px; padding: 6px 10px; }
+  .soundset { margin-top: 12px; }
+  .audiorow, .soundrow { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; padding: 6px 0; font-size: 14px; }
+  .audiorow + .audiorow, .soundrow + .soundrow { border-top: 1px dashed var(--border); }
+  .audiorow button, .soundrow button { padding: 4px 10px; font-size: 13px; }
+  .slotname { width: 7.5em; font-weight: bold; flex: none; }
+  .fname { min-width: 10em; color: var(--muted); font-size: 13px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 18em; }
+  .fname.set { color: var(--text); }
+  .audiorow .desc { font-size: 12px; color: var(--muted); }
+  .audiorow label { display: inline; margin: 0; color: inherit; font-size: 13px; }
+  button.judge-ok { color: #e11d48; font-weight: bold; }
+  button.judge-ng { color: #2563eb; font-weight: bold; }
+  select { font: inherit; font-size: 14px; padding: 7px; border: 1px solid var(--border); border-radius: 6px; }
+  body { font-family: "Yu Gothic UI", "Meiryo", "Hiragino Sans", "Hiragino Kaku Gothic ProN", "Noto Sans JP", sans-serif; }
+
+  /* ---------- 携帯版（ブラウザで開いたとき）：出題画面 ---------- */
+  .web-only { display: none; }
+  body.web .web-only { display: revert; }
+  body.web .pc-only { display: none !important; }
+  #stage { position: fixed; inset: 0; z-index: 100; background: #000; display: none; flex-direction: column; }
+  #stage.show { display: flex; }
+  #stage iframe { flex: 1; width: 100%; border: 0; display: block; min-height: 0; }
+  #stagebar {
+    display: flex; gap: 6px; align-items: center; justify-content: center; flex-wrap: wrap;
+    padding: 6px 8px calc(6px + env(safe-area-inset-bottom)); background: #111827;
+  }
+  #stagebar button { background: #1f2937; color: #fff; border-color: #374151; padding: 9px 12px; font-size: 15px; touch-action: manipulation; }
+  #stagebar button:active { background: #374151; }
+  #stagebar #sbGo { background: var(--accent); border-color: var(--accent); font-weight: bold; min-width: 6em; }
+  #stagebar #sbOk { color: #fb7185; font-weight: bold; }
+  #stagebar #sbNg { color: #60a5fa; font-weight: bold; }
+  #sbInfo { color: #9ca3af; font-size: 13px; min-width: 4em; text-align: center; }
+  #stage.hidebar #stagebar { display: none; }
+  #stageShow { position: absolute; right: 8px; bottom: calc(8px + env(safe-area-inset-bottom)); opacity: .35; background: #1f2937; color: #fff; border-color: #374151; display: none; }
+  #stage.hidebar #stageShow { display: block; }
+
+  /* ---------- 携帯など画面が狭いとき：縦に並べる ---------- */
+  @media (max-width: 820px) {
+    header { flex-wrap: wrap; padding: 8px 12px; padding-top: calc(8px + env(safe-area-inset-top)); }
+    header h1 { font-size: 16px; }
+    main { display: block; height: auto; padding: 10px; }
+    .panel { margin-bottom: 12px; padding: 12px; }
+    #list { max-height: 38vh; }
+    .thumb { width: 120px; }
+    .thumb img { height: 80px; }
+    .slotname { width: auto; }
+    .fname { min-width: 6em; max-width: 12em; }
+    button.big { padding: 10px 14px; font-size: 15px; }
+    .settings input[type=range] { width: 140px; }
+    .shortcut-hint { display: none; }
+    #imgEmpty { display: none; }
+  }
+</style>
+</head>
+<body>
+<header>
+  <h1>問題作成ツール</h1>
+  <span id="status" class="pc-only">表示ウィンドウ：未接続</span>
+  <button id="openDisplay" class="primary">表示ウィンドウを開く</button>
+</header>
+<main>
+  <section class="panel">
+    <h2>問題リスト</h2>
+    <ul id="list"></ul>
+    <div class="row">
+      <button id="addBtn" class="primary">＋ 問題</button>
+      <button id="addTopicBtn" class="topic-btn">＋ トピック</button>
+      <button id="delBtn" class="danger">削除</button>
+      <button id="upBtn">↑</button>
+      <button id="downBtn">↓</button>
+    </div>
+    <div class="row">
+      <button id="saveBtn" class="primary">保存</button>
+      <button id="saveAsBtn">名前を付けて保存</button>
+      <button id="importBtn">開く</button>
+    </div>
+    <div id="fileInfo" class="hint"></div>
+  </section>
+
+  <section class="panel right">
+    <h2 id="editTitle">問題の編集</h2>
+    <label for="question" id="questionLabel">問題文</label>
+    <textarea id="question" rows="7" placeholder="例：日本で一番高い山は何でしょう？"></textarea>
+    <div class="row q-only" style="align-items:center; font-size:14px">
+      問題文の表示方法：
+      <label style="display:inline; margin:0; color:inherit; font-size:14px"><input type="radio" name="showMode" value="typing" checked> 一文字ずつ表示</label>
+      <label style="display:inline; margin:0; color:inherit; font-size:14px"><input type="radio" name="showMode" value="instant"> 全文をまとめて表示</label>
+    </div>
+    <label for="answer" id="answerLabel">回答</label>
+    <input type="text" id="answer" placeholder="例：富士山">
+    <label id="imgLabel">画像（任意・1問につき4枚まで）</label>
+    <div id="imgBox" class="imgbox">
+      <div id="thumbs"></div>
+      <div id="imgEmpty">ここに画像をドラッグ＆ドロップ、または <kbd>Ctrl</kbd>+<kbd>V</kbd> で貼り付け</div>
+      <div class="row">
+        <button id="imgPick">画像を追加</button>
+        <span id="imgCount"></span>
+        <span class="q-only">表示タイミング：
+          <select id="imgTiming">
+            <option value="start">出題と同時</option>
+            <option value="after">問題文の表示後</option>
+            <option value="answer">回答と同時</option>
+          </select>
+        </span>
+        <span>表示方法：
+          <select id="imgMode">
+            <option value="inline">問題文の下に表示</option>
+            <option value="full">全画面で表示（出題から常に）</option>
+          </select>
+        </span>
+      </div>
+      <div class="row" id="imgSizeRow">
+        <span>画像サイズ：<input type="range" id="imgSize" min="10" max="90" step="1" value="45" style="vertical-align:middle"> 画面の高さの最大 <span id="imgSizeVal">45</span>%</span>
+      </div>
+      <div class="hint q-only">問題文と回答の表示スペースが優先されます。入りきらないときは画像が自動で小さくなります。</div>
+      <div class="hint topic-only">「問題文の下に表示」ではトピックの文字の下に、「全画面で表示」ではトピックを出した時点から全画面で表示されます。</div>
+      <input type="file" id="imgFile" accept="image/*" multiple hidden>
+    </div>
+
+    <div class="q-only">
+
+    <label>ヒント（任意・3つまで。出題中に「ヒント表示」を押すと1つずつ表示されます）</label>
+    <div id="hintInputs"></div>
+
+    <label>音声（任意）</label>
+    <div class="audiobox" id="audioRows"></div>
+    <input type="file" id="audioFile" accept="audio/*" hidden>
+    </div>
+
+    <div class="controls">
+      <h2>出題操作</h2>
+      <div class="row">
+        <button id="playBtn" class="primary big">▶ 出題</button>
+        <button id="pauseBtn" class="big">⏸ 一時停止</button>
+        <button id="fullBtn" class="big">全文表示</button>
+        <button id="answerBtn" class="big">回答表示</button>
+        <button id="clearBtn" class="big">クリア</button>
+        <button id="nextBtn" class="big">次の問題へ</button>
+      </div>
+      <div class="row">
+        <button id="hintBtn" class="big">💡 ヒント表示</button>
+        <button id="correctBtn" class="big judge-ok">⭕ 正解</button>
+        <button id="wrongBtn" class="big judge-ng">❌ 不正解</button>
+      </div>
+      <div class="settings" style="margin-top:14px">
+        <span>表示速度：<input type="range" id="speed" min="30" max="500" step="10" value="150"> <span id="speedVal"></span> ミリ秒/文字</span>
+        <span>文字サイズ：<input type="range" id="fontSize" min="24" max="120" step="2" value="56"> <span id="fontSizeVal"></span>px</span>
+      </div>
+      <div class="bgrow">
+        <span>背景色：</span>
+        <div id="palette"></div>
+        <label class="custom" title="好きな色を選ぶ">
+          <input type="color" id="bgPicker" value="#0b1d3a"> その他の色
+        </label>
+        <span id="bgName" class="hint" style="margin:0"></span>
+      </div>
+      <div class="soundset">
+        <div class="soundrow"><span class="slotname">正解の音</span><span class="fname" id="sndName-correct"></span>
+          <button data-snd="correct" data-act="pick">ファイルを選択</button>
+          <button data-snd="correct" data-act="test">▶ 試聴</button>
+          <button data-snd="correct" data-act="reset">標準の音に戻す</button></div>
+        <div class="soundrow"><span class="slotname">不正解の音</span><span class="fname" id="sndName-wrong"></span>
+          <button data-snd="wrong" data-act="pick">ファイルを選択</button>
+          <button data-snd="wrong" data-act="test">▶ 試聴</button>
+          <button data-snd="wrong" data-act="reset">標準の音に戻す</button></div>
+        <div class="soundrow"><span class="slotname">音量</span>
+          <input type="range" id="volume" min="0" max="100" step="1" value="80"> <span id="volumeVal"></span>%</div>
+      </div>
+      <div id="progress"></div>
+      <div class="hint web-only">
+        「▶ 出題画面」で全画面の出題画面になります。画面をタップするか「進む」で 出題 → 回答表示 → 次の問題へ と進みます。<br>
+        問題は携帯の中に自動で保存されます。「保存」でファイル（.json）に書き出すと、パソコンのアプリでも開けます。パソコンで保存したファイルは「開く」で読み込めます。
+      </div>
+      <div class="hint shortcut-hint">
+        ショートカット（入力欄の外で）：<kbd>Space</kbd> 出題 → 回答表示 → 次の問題へ（表示中は一時停止・再開）　<kbd>F</kbd> 全文表示　<kbd>A</kbd> 回答表示　<kbd>C</kbd> クリア　<kbd>N</kbd> 次の問題　<kbd>I</kbd> 画像を全画面表示／閉じる<br>
+        <kbd>H</kbd> ヒント表示　<kbd>O</kbd> 正解　<kbd>X</kbd> 不正解<br>
+        <kbd>Ctrl</kbd>+<kbd>S</kbd> 保存　<kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>S</kbd> 名前を付けて保存<br>
+        「保存」で問題集をファイル（.json）に保存できます。一度保存したあとは同じファイルに上書きされます。
+      </div>
+    </div>
+  </section>
+</main>
+
+<!-- 携帯版の出題画面（表示画面を全画面で埋め込み、下のボタンで操作する） -->
+<div id="stage">
+  <div id="stagebar">
+    <button id="sbBack">✕ 編集</button>
+    <button id="sbPrev">◀ 前</button>
+    <span id="sbInfo"></span>
+    <button id="sbGo">進む ▶</button>
+    <button id="sbHint">💡</button>
+    <button id="sbOk">⭕</button>
+    <button id="sbNg">❌</button>
+    <button id="sbFull">⛶</button>
+    <button id="sbHide" title="ボタンを隠す">▾</button>
+  </div>
+  <button id="stageShow">▴</button>
+</div>
+<input type="file" id="webOpenFile" hidden>
+
+<script>
+// パソコンのアプリ（Electron）以外＝ブラウザ・携帯で開いたとき
+const WEB = !window.quizApp;
+if (WEB) document.body.classList.add('web');
+// メッセージ・確認はアプリ本体で出す（閉じた後に入力欄へ文字が打てなくなる問題を防ぐ）
+if (window.quizApp?.alert) {
+  window.alert = msg => window.quizApp.alert(msg);
+  window.confirm = msg => window.quizApp.confirm(msg);
+}
+
+const STORE_KEY = 'quizTypewriter.questions';
+const SETTINGS_KEY = 'quizTypewriter.settings';
+const $ = id => document.getElementById(id);
+
+// ---------- データ ----------
+let questions = load(STORE_KEY, [{ q: '日本で一番高い山は何でしょう？', a: '富士山' }]);
+let settings = { speed: 150, fontSize: 56, bg: 'default', volume: 80, ...load(SETTINGS_KEY, {}) };
+let current = 0;
+let displayWin = null;
+let playing = false;   // 文字送り中
+let paused = false;
+
+function load(key, fallback) {
+  try { const v = JSON.parse(localStorage.getItem(key)); return v ?? fallback; } catch { return fallback; }
+}
+
+// アプリ内の自動保存。画像や音声は大きいので、容量に余裕のある IndexedDB に保存する
+const idb = (() => {
+  let opening = null;
+  const open = () => opening ||= new Promise((res, rej) => {
+    const r = indexedDB.open('quizTypewriter', 1);
+    r.onupgradeneeded = () => r.result.createObjectStore('kv');
+    r.onsuccess = () => res(r.result);
+    r.onerror = () => rej(r.error);
+  });
+  return {
+    async get(key) {
+      try {
+        const db = await open();
+        return await new Promise(res => {
+          const q = db.transaction('kv').objectStore('kv').get(key);
+          q.onsuccess = () => res(q.result); q.onerror = () => res(undefined);
+        });
+      } catch { return undefined; }
+    },
+    async set(key, val) {
+      try {
+        const db = await open();
+        await new Promise((res, rej) => {
+          const t = db.transaction('kv', 'readwrite');
+          t.objectStore('kv').put(val, key);
+          t.oncomplete = res; t.onerror = () => rej(t.error);
+        });
+        return true;
+      } catch { return false; }
+    },
+  };
+})();
+
+let saveTimer = null;
+let storeLoaded = false;   // 起動時の読み込みが終わるまでは書き込まない（保存済みの問題を上書きしないため）
+function save() {
+  try { localStorage.setItem(SETTINGS_KEY, JSON.stringify(settings)); } catch {}
+  if (!storeLoaded) return;
+  // 入力のたびに書き込まないよう、少し待ってからまとめて保存
+  clearTimeout(saveTimer);
+  saveTimer = setTimeout(async () => {
+    if (await idb.set('questions', questions)) {
+      try { localStorage.removeItem(STORE_KEY); } catch {}   // 以前の保存場所は片付ける
+    }
+  }, 400);
+}
+
+const MAX_IMAGES = 4;
+const MAX_HINTS = 3;
+// 音声を入れる場所
+const AUDIO_SLOTS = [
+  { key: 'before', name: '問題の直前', desc: '鳴り終わってから問題文が出ます' },
+  { key: 'during', name: '問題の表示中', desc: '問題文が出始めると同時に鳴ります（回答表示・正解／不正解で止まります）' },
+  { key: 'after', name: '問題の表示後', desc: '問題文が最後まで出たときに鳴ります' },
+];
+function normalize(x) {
+  const isImg = s => typeof s === 'string' && s.startsWith('data:image/');
+  // 以前の形式（画像1枚の img）も読み込めるようにする
+  const imgs = (Array.isArray(x.imgs) ? x.imgs : [x.img]).filter(isImg).slice(0, MAX_IMAGES);
+  const imgTiming = ['start', 'after', 'answer'].includes(x.imgTiming) ? x.imgTiming : 'start';
+  const imgSize = Math.min(90, Math.max(10, Number(x.imgSize) || 45));
+  const hints = (Array.isArray(x.hints) ? x.hints : []).map(h => String(h ?? '')).slice(0, MAX_HINTS);
+  while (hints.length < MAX_HINTS) hints.push('');
+  const audio = {};
+  for (const { key } of AUDIO_SLOTS) {
+    const a = x.audio?.[key];
+    audio[key] = a && typeof a.data === 'string' && a.data.startsWith('data:') ? { name: String(a.name || '音声'), data: a.data } : null;
+  }
+  return {
+    // type: 'question'（問題）または 'topic'（問題の間に入れるトピック。q＝トピック文、a＝サブテキスト）
+    type: x.type === 'topic' ? 'topic' : 'question',
+    q: String(x.q ?? ''), a: String(x.a ?? ''), instant: x.instant === true,
+    imgs, imgTiming, imgSize, imgFull: x.imgFull === true,
+    hints, audio, duringLoop: x.duringLoop === true,
+  };
+}
+questions = questions.map(normalize);
+
+// ---------- リスト表示 ----------
+function renderList() {
+  const list = $('list');
+  list.innerHTML = '';
+  questions.forEach((item, i) => {
+    const li = document.createElement('li');
+    li.className = (i === current ? 'selected' : '') + (isTopic(item) ? ' topic' : '');
+    const no = document.createElement('span');
+    no.className = 'no';
+    if (isTopic(item)) {
+      no.textContent = '📌';
+      li.append(no, (item.q.split('\n')[0] || '（トピック未入力）'));
+      li.title = 'トピック';
+      li.onclick = () => select(i);
+      list.appendChild(li);
+      return;
+    }
+    no.textContent = `Q${questionNumber(i)}`;
+    const marks = (item.instant ? '⏩ ' : '')
+      + (item.imgs.length ? `🖼${item.imgs.length}${item.imgFull ? '⛶' : ''} ` : '')
+      + (item.hints.some(Boolean) ? '💡 ' : '')
+      + (AUDIO_SLOTS.some(s => item.audio[s.key]) ? '🔊 ' : '');
+    li.append(no, marks + (item.q || '（未入力）'));
+    if (item.instant) li.title = '全文をまとめて表示する問題';
+    li.onclick = () => select(i);
+    list.appendChild(li);
+  });
+}
+function isTopic(item) { return item?.type === 'topic'; }
+// 問題番号（トピックは数えない）
+function questionNumber(i) {
+  let n = 0;
+  for (let j = 0; j <= i && j < questions.length; j++) if (!isTopic(questions[j])) n++;
+  return n;
+}
+// 項目の呼び名（削除の確認などで使う）
+function itemLabel(i) { return isTopic(questions[i]) ? 'このトピック' : `Q${questionNumber(i)}`; }
+
+function select(i) {
+  if (!questions.length) return;
+  current = Math.max(0, Math.min(i, questions.length - 1));
+  answerShown = false;   // 別の問題を選んだら「回答表示後」の状態は解除
+  // トピックのときは、問題用の項目（画像・ヒント・音声など）を隠して呼び名を変える
+  const topic = isTopic(questions[current]);
+  document.body.classList.toggle('editing-topic', topic);
+  $('editTitle').textContent = topic ? 'トピックの編集' : '問題の編集';
+  $('questionLabel').textContent = topic ? 'トピック（表示画面に大きく表示されます）' : '問題文';
+  $('question').placeholder = topic ? '例：第1ステージ　歴史クイズ' : '例：日本で一番高い山は何でしょう？';
+  $('answerLabel').textContent = topic ? 'サブテキスト（任意・トピックの下に小さく表示）' : '回答';
+  $('imgLabel').textContent = topic ? '画像（任意・4枚まで）' : '画像（任意・1問につき4枚まで）';
+  $('answer').placeholder = topic ? '例：全10問' : '例：富士山';
+  $('question').value = questions[current].q;
+  $('answer').value = questions[current].a;
+  document.querySelector(`input[name=showMode][value=${questions[current].instant ? 'instant' : 'typing'}]`).checked = true;
+  renderImage();
+  renderHints();
+  renderAudio();
+  renderList();
+}
+
+// ---------- 画像 ----------
+function renderImage() {
+  const item = questions[current];
+  const imgs = item?.imgs || [];
+  const thumbs = $('thumbs');
+  thumbs.innerHTML = '';
+  imgs.forEach((src, i) => {
+    const box = document.createElement('div');
+    box.className = 'thumb';
+    const im = document.createElement('img');
+    im.src = src;
+    const bar = document.createElement('div');
+    bar.className = 'thumbbar';
+    const btn = (label, title, fn, disabled) => {
+      const b = document.createElement('button');
+      b.textContent = label; b.title = title; b.disabled = !!disabled; b.onclick = fn;
+      return b;
+    };
+    const no = document.createElement('span');
+    no.className = 'no';
+    no.textContent = `${i + 1}`;
+    bar.append(
+      btn('◀', '左へ移動', () => moveImage(i, -1), i === 0),
+      no,
+      btn('⛶', 'この画像だけを全画面表示', () => showImageFull(i)),
+      btn('✕', 'この画像を削除', () => removeImage(i)),
+      btn('▶', '右へ移動', () => moveImage(i, 1), i === imgs.length - 1),
+    );
+    box.append(im, bar);
+    thumbs.appendChild(box);
+  });
+  $('imgEmpty').hidden = imgs.length > 0;
+  $('imgCount').textContent = `${imgs.length} / ${MAX_IMAGES} 枚`;
+  $('imgPick').disabled = imgs.length >= MAX_IMAGES;
+  $('imgTiming').value = item?.imgTiming || 'start';
+  $('imgMode').value = item?.imgFull ? 'full' : 'inline';
+  // 全画面表示のときは、出題した時点から常に全画面なので「表示タイミング」と「画像サイズ」は使わない
+  $('imgSizeRow').style.opacity = item?.imgFull ? 0.4 : 1;
+  $('imgTiming').disabled = !!item?.imgFull;
+  $('imgTiming').title = item?.imgFull ? '全画面で表示する画像は、出題した時点から常に全画面で表示されます' : '';
+  $('imgSize').value = item?.imgSize || 45;
+  $('imgSizeVal').textContent = $('imgSize').value;
+}
+
+// 保存容量を抑えるため、大きな画像は縮小・圧縮して取り込む
+const MAX_EDGE = 1920;
+function readAsDataURL(file) {
+  return new Promise((res, rej) => { const r = new FileReader(); r.onload = () => res(r.result); r.onerror = rej; r.readAsDataURL(file); });
+}
+async function fileToDataURL(file) {
+  // GIF（アニメーション）とSVGはそのまま取り込む
+  if (/image\/(gif|svg\+xml)/.test(file.type)) return readAsDataURL(file);
+  const url = URL.createObjectURL(file);
+  try {
+    const img = await new Promise((res, rej) => { const i = new Image(); i.onload = () => res(i); i.onerror = rej; i.src = url; });
+    const scale = Math.min(1, MAX_EDGE / Math.max(img.naturalWidth, img.naturalHeight));
+    const canvas = document.createElement('canvas');
+    canvas.width = Math.round(img.naturalWidth * scale);
+    canvas.height = Math.round(img.naturalHeight * scale);
+    canvas.getContext('2d').drawImage(img, 0, 0, canvas.width, canvas.height);
+    let data = canvas.toDataURL('image/webp', 0.9);
+    if (!data.startsWith('data:image/webp')) data = canvas.toDataURL('image/jpeg', 0.9);
+    return data;
+  } finally { URL.revokeObjectURL(url); }
+}
+async function addImageFiles(fileList) {
+  const item = questions[current];
+  if (!item) return;
+  const files = [...(fileList || [])].filter(f => f.type.startsWith('image/'));
+  if (!files.length) return;
+  const room = MAX_IMAGES - item.imgs.length;
+  if (room <= 0) { alert(`画像は1問につき${MAX_IMAGES}枚までです。`); return; }
+  if (files.length > room) alert(`画像は1問につき${MAX_IMAGES}枚までです。最初の${room}枚を追加します。`);
+  for (const f of files.slice(0, room)) {
+    try { item.imgs.push(await fileToDataURL(f)); }
+    catch { alert(`画像を読み込めませんでした：${f.name}`); }
+  }
+  changed(); renderImage(); renderList();
+}
+function removeImage(i) {
+  const item = questions[current];
+  if (!item?.imgs[i]) return;
+  item.imgs.splice(i, 1);
+  changed(); renderImage(); renderList();
+}
+function moveImage(i, d) {
+  const imgs = questions[current]?.imgs;
+  const j = i + d;
+  if (!imgs || j < 0 || j >= imgs.length) return;
+  [imgs[i], imgs[j]] = [imgs[j], imgs[i]];
+  changed(); renderImage();
+}
+
+$('imgPick').onclick = () => $('imgFile').click();
+$('imgFile').onchange = e => { addImageFiles(e.target.files); e.target.value = ''; };
+$('imgTiming').onchange = e => { if (questions[current]) { questions[current].imgTiming = e.target.value; changed(); } };
+$('imgMode').onchange = e => {
+  if (!questions[current]) return;
+  questions[current].imgFull = e.target.value === 'full';
+  changed(); renderImage(); renderList();
+};
+$('imgSize').oninput = e => {
+  if (!questions[current]) return;
+  questions[current].imgSize = +e.target.value;
+  $('imgSizeVal').textContent = e.target.value;
+  changed();
+  // 表示中の問題なら、表示ウィンドウにもすぐ反映する
+  if (playedIndex === current) send({ type: 'imgSize', size: +e.target.value });
+};
+
+const imgBox = $('imgBox');
+imgBox.addEventListener('dragover', e => { e.preventDefault(); imgBox.classList.add('drag'); });
+imgBox.addEventListener('dragleave', () => imgBox.classList.remove('drag'));
+imgBox.addEventListener('drop', e => {
+  e.preventDefault(); imgBox.classList.remove('drag');
+  addImageFiles(e.dataTransfer.files);
+});
+// 画像以外のファイルをウィンドウに落としたときにページが切り替わらないようにする
+window.addEventListener('dragover', e => e.preventDefault());
+window.addEventListener('drop', e => e.preventDefault());
+document.addEventListener('paste', e => {
+  const files = [...(e.clipboardData?.files || [])].filter(f => f.type.startsWith('image/'));
+  if (files.length) { e.preventDefault(); addImageFiles(files); }
+});
+
+// ---------- ヒント ----------
+(function buildHintInputs() {
+  const box = $('hintInputs');
+  for (let i = 0; i < MAX_HINTS; i++) {
+    const row = document.createElement('div');
+    row.className = 'hintrow';
+    const no = document.createElement('span');
+    no.className = 'no';
+    no.textContent = `ヒント${i + 1}`;
+    const input = document.createElement('input');
+    input.type = 'text';
+    input.id = `hint${i}`;
+    input.placeholder = i === 0 ? '例：静岡県と山梨県の県境にあります' : '';
+    input.addEventListener('input', e => {
+      if (!questions[current]) return;
+      questions[current].hints[i] = e.target.value;
+      changed(); renderList();
+    });
+    row.append(no, input);
+    box.appendChild(row);
+  }
+})();
+function renderHints() {
+  const hints = questions[current]?.hints || [];
+  for (let i = 0; i < MAX_HINTS; i++) $(`hint${i}`).value = hints[i] || '';
+}
+
+// ---------- 音声 ----------
+const MAX_AUDIO_MB = 30;
+let previewAudio = null;   // 試聴用
+function stopPreview() { if (previewAudio) { previewAudio.pause(); previewAudio = null; } }
+function preview(data) {
+  const same = previewAudio && previewAudio._src === data;
+  stopPreview();
+  if (!data || same) return;   // 同じ音をもう一度押したら停止
+  previewAudio = new Audio(data);
+  previewAudio._src = data;
+  previewAudio.volume = settings.volume / 100;
+  previewAudio.onended = () => { previewAudio = null; };
+  previewAudio.play().catch(() => alert('この音声ファイルは再生できませんでした。'));
+}
+// 音声ファイルを選んで { name, data } を返す（キャンセル時は null）
+function pickAudioFile() {
+  return new Promise(resolve => {
+    const input = $('audioFile');
+    input.value = '';
+    input.onchange = async () => {
+      const f = input.files[0];
+      if (!f) return resolve(null);
+      if (f.size > MAX_AUDIO_MB * 1024 * 1024) { alert(`音声ファイルは${MAX_AUDIO_MB}MBまでです。`); return resolve(null); }
+      try { resolve({ name: f.name, data: await readAsDataURL(f) }); }
+      catch { alert('音声ファイルを読み込めませんでした。'); resolve(null); }
+    };
+    input.click();
+  });
+}
+
+(function buildAudioRows() {
+  const box = $('audioRows');
+  for (const slot of AUDIO_SLOTS) {
+    const row = document.createElement('div');
+    row.className = 'audiorow';
+    row.innerHTML = `<span class="slotname">${slot.name}</span><span class="fname" id="aud-${slot.key}"></span>`;
+    const mk = (label, fn, cls) => { const b = document.createElement('button'); b.textContent = label; b.onclick = fn; if (cls) b.className = cls; row.appendChild(b); return b; };
+    mk('ファイルを選択', async () => {
+      const item = questions[current];
+      const a = await pickAudioFile();
+      if (!a || !item) return;
+      item.audio[slot.key] = a;
+      changed(); renderAudio(); renderList();
+    });
+    mk('▶ 試聴', () => preview(questions[current]?.audio[slot.key]?.data));
+    mk('✕', () => {
+      const item = questions[current];
+      if (!item?.audio[slot.key]) return;
+      stopPreview();
+      item.audio[slot.key] = null;
+      changed(); renderAudio(); renderList();
+    }, 'danger');
+    if (slot.key === 'during') {
+      const lab = document.createElement('label');
+      lab.innerHTML = '<input type="checkbox" id="duringLoop"> 繰り返す';
+      row.appendChild(lab);
+    }
+    const desc = document.createElement('span');
+    desc.className = 'desc';
+    desc.textContent = slot.desc;
+    row.appendChild(desc);
+    box.appendChild(row);
+  }
+  $('duringLoop').onchange = e => { if (questions[current]) { questions[current].duringLoop = e.target.checked; changed(); } };
+})();
+function renderAudio() {
+  const item = questions[current];
+  for (const { key } of AUDIO_SLOTS) {
+    const a = item?.audio[key];
+    $(`aud-${key}`).textContent = a ? a.name : '（なし）';
+    $(`aud-${key}`).title = a ? a.name : '';
+    $(`aud-${key}`).classList.toggle('set', !!a);
+  }
+  $('duringLoop').checked = !!item?.duringLoop;
+}
+
+// ---------- 正解・不正解の音（全問共通） ----------
+// ファイルを選ばなければ、表示ウィンドウ側で作る標準の音（ピンポーン／ブブー）が鳴る
+let sounds = { correct: null, wrong: null };
+function renderSounds() {
+  for (const k of ['correct', 'wrong']) {
+    $(`sndName-${k}`).textContent = sounds[k] ? sounds[k].name : '標準の音';
+    $(`sndName-${k}`).classList.toggle('set', !!sounds[k]);
+  }
+}
+document.querySelectorAll('[data-snd]').forEach(b => b.onclick = async () => {
+  const k = b.dataset.snd;
+  if (b.dataset.act === 'pick') {
+    const a = await pickAudioFile();
+    if (!a) return;
+    sounds[k] = a;
+  } else if (b.dataset.act === 'reset') {
+    sounds[k] = null;
+  } else {   // 試聴：表示ウィンドウで鳴らす（標準の音もそこで作るため）
+    if (!isOpen()) { openDisplay(); alert('表示ウィンドウを開きました。もう一度押してください。'); return; }
+    send({ type: 'testSound', ok: k === 'correct', sound: sounds[k]?.data || null });
+    return;
+  }
+  idb.set('sounds', sounds);
+  renderSounds();
+});
+$('volume').oninput = e => {
+  settings.volume = +e.target.value;
+  $('volumeVal').textContent = settings.volume;
+  if (previewAudio) previewAudio.volume = settings.volume / 100;
+  save(); send({ type: 'settings', settings });
+};
+
+function changed() { save(); markDirty(); }
+
+$('question').addEventListener('input', e => { if (questions[current]) { questions[current].q = e.target.value; changed(); renderList(); } });
+$('answer').addEventListener('input', e => { if (questions[current]) { questions[current].a = e.target.value; changed(); } });
+document.querySelectorAll('input[name=showMode]').forEach(r => r.addEventListener('change', e => {
+  if (!questions[current]) return;
+  questions[current].instant = e.target.value === 'instant';
+  changed(); renderList();
+}));
+
+$('addBtn').onclick = () => {
+  questions.splice(current + 1, 0, normalize({}));
+  playedIndex = -1;
+  changed(); select(current + 1); $('question').focus();
+};
+// トピック（問題の間に入れる見出し）を、選んでいる項目のすぐ後ろに追加
+$('addTopicBtn').onclick = () => {
+  questions.splice(current + 1, 0, normalize({ type: 'topic' }));
+  playedIndex = -1;
+  changed(); select(current + 1); $('question').focus();
+};
+$('delBtn').onclick = () => {
+  if (!questions.length) return;
+  if (!confirm(`${itemLabel(current)} を削除しますか？`)) return;
+  questions.splice(current, 1);
+  playedIndex = -1;
+  if (!questions.length) questions.push(normalize({}));
+  changed(); select(Math.min(current, questions.length - 1));
+};
+function move(d) {
+  const j = current + d;
+  if (j < 0 || j >= questions.length) return;
+  [questions[current], questions[j]] = [questions[j], questions[current]];
+  playedIndex = -1;
+  changed(); select(j);
+}
+$('upBtn').onclick = () => move(-1);
+$('downBtn').onclick = () => move(1);
+
+// ---------- ファイルへの保存・読み込み ----------
+// Windows の「保存」「開く」画面を使う（処理はアプリ側の main.js）。
+// 前回保存・読み込みしたフォルダはアプリが覚えていて、次回はそこから始まる。
+let filePath = '';   // いま開いている問題集ファイルの場所
+let fileName = '';
+let dirty = false;
+
+function markDirty() { dirty = true; updateFileInfo(); }
+function updateFileInfo() {
+  const name = fileName || '（未保存の新しい問題集）';
+  $('fileInfo').textContent = `ファイル：${name}${dirty ? '　● 未保存の変更あり' : ''}`;
+  $('fileInfo').title = filePath;
+  document.title = `${dirty ? '* ' : ''}問題作成ツール${fileName ? ' - ' + fileName : ''}`;
+}
+function toJSON() { return JSON.stringify(questions, null, 2); }
+function loadData(text, name) {
+  const data = JSON.parse(text);
+  if (!Array.isArray(data)) throw new Error();
+  questions = data.map(normalize);
+  if (!questions.length) questions.push(normalize({}));
+  fileName = name; dirty = false;
+  save(); select(0); updateFileInfo();
+}
+
+async function saveToFile(saveAs) {
+  if (WEB) {
+    // 携帯・ブラウザ：ファイルとしてダウンロード（パソコンのアプリでも開ける形式）
+    try {
+      let name = fileName || 'クイズ問題.json';
+      if (saveAs) {
+        const n = prompt('ファイル名', name.replace(/\.json$/i, ''));
+        if (n == null) return;
+        name = (n.trim() || 'クイズ問題').replace(/[\\/:*?"<>|]/g, '_') + '.json';
+      }
+      const url = URL.createObjectURL(new Blob([toJSON()], { type: 'application/json' }));
+      const a = document.createElement('a');
+      a.href = url; a.download = name;
+      document.body.appendChild(a); a.click(); a.remove();
+      setTimeout(() => URL.revokeObjectURL(url), 60000);
+      fileName = name; dirty = false; updateFileInfo();
+    } catch (err) {
+      alert('保存できませんでした：' + err.message);
+    }
+    return;
+  }
+  try {
+    const r = await window.quizApp.saveFile({ path: saveAs ? '' : filePath, suggestedName: fileName || 'クイズ問題.json', content: toJSON() });
+    if (!r) return;   // キャンセル
+    filePath = r.path; fileName = r.name;
+    dirty = false; updateFileInfo();
+  } catch (err) {
+    alert('保存できませんでした：' + err.message);
+  }
+}
+$('saveBtn').onclick = () => saveToFile(false);
+$('saveAsBtn').onclick = () => saveToFile(true);
+
+$('importBtn').onclick = async () => {
+  if (dirty && !confirm('未保存の変更があります。破棄してファイルを開きますか？')) return;
+  if (WEB) { $('webOpenFile').value = ''; $('webOpenFile').click(); return; }
+  try {
+    const r = await window.quizApp.openFile();
+    if (!r) return;   // キャンセル
+    loadData(r.content, r.name);
+    filePath = r.path; updateFileInfo();
+  } catch {
+    alert('ファイルを読み込めませんでした。');
+  }
+};
+
+// 携帯・ブラウザ：選んだファイルを読み込む
+$('webOpenFile').onchange = async e => {
+  const f = e.target.files?.[0];
+  if (!f) return;
+  try { loadData(await f.text(), f.name); }
+  catch { alert('ファイルを読み込めませんでした。'); }
+};
+
+// 携帯版は問題が自動で保存されるので、閉じるときの確認はパソコンのアプリだけ
+if (!WEB) window.addEventListener('beforeunload', e => { if (dirty) { e.preventDefault(); e.returnValue = ''; } });
+
+// ---------- 設定 ----------
+function applySettingsUI() {
+  $('speed').value = settings.speed; $('speedVal').textContent = settings.speed;
+  $('fontSize').value = settings.fontSize; $('fontSizeVal').textContent = settings.fontSize;
+  $('volume').value = settings.volume; $('volumeVal').textContent = settings.volume;
+}
+$('speed').oninput = e => { settings.speed = +e.target.value; applySettingsUI(); save(); send({ type: 'settings', settings }); };
+$('fontSize').oninput = e => { settings.fontSize = +e.target.value; applySettingsUI(); save(); send({ type: 'settings', settings }); };
+
+// ---------- 背景色 ----------
+const PALETTE = [
+  { value: 'default', name: '標準（紺のグラデーション）', css: 'linear-gradient(160deg, #0b1d3a, #13315c)' },
+  { value: '#000000', name: '黒' },
+  { value: '#0b1d3a', name: '濃紺' },
+  { value: '#1e40af', name: '青' },
+  { value: '#0047bb', name: 'ブルーバック' },
+  { value: '#00b140', name: 'グリーンバック（クロマキー用）' },
+  { value: '#14532d', name: '深緑' },
+  { value: '#7f1d1d', name: 'えんじ' },
+  { value: '#4c1d95', name: '紫' },
+  { value: '#3f2a1d', name: '茶' },
+  { value: '#374151', name: 'グレー' },
+  { value: '#ffffff', name: '白' },
+  { value: '#fdf6e3', name: 'クリーム' },
+  { value: '#dbeafe', name: '水色' },
+  { value: '#fce7f3', name: 'ピンク' },
+];
+function renderPalette() {
+  const box = $('palette');
+  box.innerHTML = '';
+  for (const p of PALETTE) {
+    const b = document.createElement('button');
+    b.className = 'swatch' + (settings.bg === p.value ? ' selected' : '');
+    b.style.background = p.css || p.value;
+    b.title = p.name;
+    b.onclick = () => setBg(p.value);
+    box.appendChild(b);
+  }
+  const preset = PALETTE.find(p => p.value === settings.bg);
+  $('bgName').textContent = preset ? preset.name : settings.bg;
+  if (settings.bg !== 'default') $('bgPicker').value = settings.bg;
+}
+function setBg(value) {
+  settings.bg = value;
+  save();
+  renderPalette();
+  send({ type: 'settings', settings });
+}
+$('bgPicker').oninput = e => setBg(e.target.value);
+
+// ---------- 表示ウィンドウとの通信 ----------
+function isOpen() { return displayWin && !displayWin.closed; }
+function openDisplay() {
+  if (WEB) { showStage(); return; }
+  if (isOpen()) { displayWin.focus(); return; }
+  displayWin = window.open('display.html', 'quizDisplay', 'width=1280,height=720');
+  if (!displayWin) alert('表示ウィンドウを開けませんでした。');
+}
+function send(msg) {
+  if (!isOpen()) return false;
+  displayWin.postMessage(msg, '*');
+  return true;
+}
+function requireDisplay() {
+  if (WEB) { showStage(); return isOpen(); }
+  if (isOpen()) return true;
+  openDisplay();
+  return false;
+}
+$('openDisplay').onclick = openDisplay;
+
+window.addEventListener('message', e => {
+  const m = e.data || {};
+  if (m.type === 'ready') {
+    displayWin = e.source;
+    send({ type: 'settings', settings });
+    updateStatus();
+  } else if (m.type === 'progress') {
+    $('progress').textContent = `表示中：${m.shown} / ${m.total} 文字`;
+    if (m.shown >= m.total) { playing = false; paused = false; updatePauseLabel(); $('progress').textContent += '（完了）'; }
+  }
+});
+
+setInterval(updateStatus, 1000);
+function updateStatus() {
+  const on = isOpen();
+  $('status').textContent = on ? '表示ウィンドウ：接続中' : '表示ウィンドウ：未接続';
+  $('status').classList.toggle('on', on);
+}
+
+// ---------- 出題操作 ----------
+// 問題ごとの設定（instant）に従い、一文字ずつ または まとめて表示する
+function play() {
+  if (!requireDisplay()) { pendingPlay = true; return; }
+  const item = questions[current];
+  stopPreview();
+  if (isTopic(item)) {
+    // トピックは表示画面に大きく出すだけ。次の Space キーで次の項目へ進む
+    if (!item.q.trim() && !item.imgs.length) { $('progress').textContent = 'トピックが空です。トピックの文字か画像を入れてから出題してください。'; $('question').focus(); return; }
+    send({ type: 'topic', title: item.q, sub: item.a, imgs: item.imgs, imgSize: item.imgSize, imgFull: item.imgFull, settings });
+    playedIndex = current;
+    answerShown = true;
+    hintShown = 0;
+    playing = false; paused = false; updatePauseLabel();
+    $('progress').textContent = 'トピックを表示しました。Space キーで次へ進みます。';
+    return;
+  }
+  if (!item || (!item.q && !item.imgs.length)) { $('progress').textContent = '問題文が空です。問題文か画像を入力してから出題してください。'; $('question').focus(); return; }
+  const instant = !!item.instant;
+  send({
+    type: 'play', instant, question: item.q, answer: item.a,
+    imgs: item.imgs, imgTiming: item.imgTiming || 'start', imgSize: item.imgSize || 45, imgFull: !!item.imgFull,
+    hints: item.hints.filter(h => h.trim()),
+    audio: Object.fromEntries(AUDIO_SLOTS.map(s => [s.key, item.audio[s.key]?.data || null])),
+    duringLoop: !!item.duringLoop,
+    number: questionNumber(current), settings,
+  });
+  playedIndex = current;
+  answerShown = false;
+  hintShown = 0;
+  playing = true; paused = false; updatePauseLabel();   // 表示し終わると表示ウィンドウから完了の知らせが届く
+}
+let pendingPlay = false;
+let playedIndex = -1;   // 表示ウィンドウに出ている問題の番号
+window.addEventListener('message', e => {
+  if (e.data?.type === 'ready' && pendingPlay) { pendingPlay = false; setTimeout(play, 100); }
+});
+
+function togglePause() {
+  if (!playing) return;
+  paused = !paused;
+  send({ type: paused ? 'pause' : 'resume' });
+  updatePauseLabel();
+}
+function updatePauseLabel() { $('pauseBtn').textContent = paused ? '▶ 再開' : '⏸ 一時停止'; }
+
+$('playBtn').onclick = () => play();
+$('pauseBtn').onclick = togglePause;
+$('fullBtn').onclick = () => { send({ type: 'full' }); playing = false; paused = false; updatePauseLabel(); };
+// 回答を表示した後に Space キーを押すと次の問題へ進む
+let answerShown = false;
+$('answerBtn').onclick = () => {
+  if (isTopic(questions[current])) return;   // トピックには回答がない
+  send({ type: 'answer', answer: questions[current]?.a ?? '' });
+  if (playedIndex === current) answerShown = true;
+};
+$('clearBtn').onclick = () => { send({ type: 'clear' }); playedIndex = -1; answerShown = false; hintShown = 0; playing = false; paused = false; updatePauseLabel(); $('progress').textContent = ''; };
+$('nextBtn').onclick = () => {
+  if (current < questions.length - 1) { select(current + 1); $('clearBtn').onclick(); }
+  else $('progress').textContent = 'これが最後の問題です。';
+};
+
+// ---------- ヒント表示 ----------
+let hintShown = 0;   // 表示したヒントの数
+$('hintBtn').onclick = () => {
+  if (playedIndex !== current || !isOpen()) { $('progress').textContent = 'ヒントは出題してから表示できます。'; return; }
+  const hints = questions[current].hints.filter(h => h.trim());
+  if (!hints.length) { $('progress').textContent = 'この問題にはヒントがありません。'; return; }
+  if (hintShown >= hints.length) { $('progress').textContent = 'ヒントはすべて表示しました。'; return; }
+  send({ type: 'hint', index: hintShown });
+  hintShown++;
+  $('progress').textContent = `ヒント ${hintShown} / ${hints.length} を表示しました。`;
+};
+
+// 表示ウィンドウで問題の音声が鳴っているか（表示ウィンドウから知らせが届く）
+let audioPlaying = false;
+window.addEventListener('message', e => {
+  if (e.data?.type === 'audioState') audioPlaying = !!e.data.playing;
+});
+
+// ---------- 正解・不正解 ----------
+function judge(ok) {
+  if (!isOpen()) { openDisplay(); return; }
+  send({ type: 'judge', ok, sound: sounds[ok ? 'correct' : 'wrong']?.data || null });
+}
+$('correctBtn').onclick = () => judge(true);
+$('wrongBtn').onclick = () => judge(false);
+
+// ---------- 画像の全画面表示 ----------
+// index を指定するとその1枚だけ、省略すると問題の画像すべてを表示ウィンドウいっぱいに表示する
+let imgFullOn = false;   // 表示ウィンドウ側から状態が届く
+function showImageFull(index) {
+  const imgs = questions[current]?.imgs || [];
+  if (!imgs.length) { alert('この問題には画像がありません。'); return; }
+  if (!isOpen()) { openDisplay(); alert('表示ウィンドウを開きました。もう一度押してください。'); return; }
+  const list = index == null ? imgs : [imgs[index]];
+  send({ type: 'imgFull', imgs: list });
+}
+let imgFullPinned = false;   // 問題の設定で全画面にしている画像（次の問題へ進むまで閉じない）
+// I キー：画像の全画面表示を開く／閉じる（問題の設定で全画面にしている画像は閉じない）
+function toggleImageFull() {
+  if (imgFullOn && imgFullPinned) return;
+  if (imgFullOn) send({ type: 'imgFullClose' }); else showImageFull();
+}
+window.addEventListener('message', e => {
+  if (e.data?.type === 'imgFullState') { imgFullOn = !!e.data.on; imgFullPinned = !!e.data.pinned; }
+});
+
+// 表示ウィンドウの全画面は、表示ウィンドウで F11・ダブルクリックで切り替える
+// 表示ウィンドウでダブルクリックされたとき
+window.addEventListener('message', e => {
+  if (e.data?.type === 'toggleFullscreen' && e.source === displayWin && !WEB) window.quizApp.toggleDisplayFullscreen();
+});
+
+// ---------- 携帯版の出題画面 ----------
+let stageFrame = null;
+function setupStage() {
+  $('openDisplay').textContent = '▶ 出題画面';
+  stageFrame = document.createElement('iframe');
+  stageFrame.src = 'display.html';
+  stageFrame.allow = 'autoplay; fullscreen';
+  $('stage').prepend(stageFrame);
+  // 表示画面の準備ができたら、その画面とやり取りする
+  stageFrame.addEventListener('load', () => { displayWin = stageFrame.contentWindow; send({ type: 'settings', settings }); });
+  const tap = (id, fn) => $(id).addEventListener('click', () => { unlockStageAudio(); fn(); updateStageInfo(); });
+  tap('sbBack', hideStage);
+  tap('sbGo', () => handleShortcut(' '));
+  tap('sbPrev', () => { if (current > 0) { select(current - 1); $('clearBtn').onclick(); } });
+  tap('sbHint', () => $('hintBtn').onclick());
+  tap('sbOk', () => judge(true));
+  tap('sbNg', () => judge(false));
+  tap('sbFull', toggleStageFullscreen);
+  tap('sbHide', () => $('stage').classList.add('hidebar'));
+  tap('stageShow', () => $('stage').classList.remove('hidebar'));
+  // 画面がタップされたとき（表示画面から Space キーとして届く）も番号の表示を更新
+  window.addEventListener('message', () => setTimeout(updateStageInfo, 0));
+  // 全画面に対応していない携帯（iPhone など）では全画面ボタンを出さない
+  if (!document.documentElement.requestFullscreen && !document.documentElement.webkitRequestFullscreen) $('sbFull').style.display = 'none';
+}
+function unlockStageAudio() { try { stageFrame?.contentWindow?.unlockAudio?.(); } catch {} }
+function showStage() {
+  if (!$('stage').classList.contains('show')) { $('stage').classList.add('show'); document.body.style.overflow = 'hidden'; }
+  unlockStageAudio();
+  updateStageInfo();
+}
+function hideStage() {
+  if (document.fullscreenElement) document.exitFullscreen?.().catch(() => {});
+  $('stage').classList.remove('show');
+  document.body.style.overflow = '';
+}
+function toggleStageFullscreen() {
+  const el = $('stage');
+  if (document.fullscreenElement || document.webkitFullscreenElement) { (document.exitFullscreen || document.webkitExitFullscreen).call(document); return; }
+  const req = el.requestFullscreen || el.webkitRequestFullscreen;
+  if (!req) return;
+  Promise.resolve(req.call(el)).then(() => screen.orientation?.lock?.('landscape').catch(() => {})).catch(() => {});
+}
+function updateStageInfo() {
+  if (!$('stage').classList.contains('show')) return;
+  const item = questions[current];
+  $('sbInfo').textContent = isTopic(item) ? '📌' : `Q${questionNumber(current)}`;
+  $('sbGo').textContent = playedIndex !== current ? '出題 ▶' : answerShown ? '次へ ▶' : playing ? '⏸ 停止' : '回答 ▶';
+}
+if (WEB) setupStage();
+// オフラインでも使えるようにする（インターネット上に置いたときだけ）
+if (WEB && 'serviceWorker' in navigator && location.protocol === 'https:') navigator.serviceWorker.register('sw.js').catch(() => {});
+
+document.addEventListener('keydown', e => {
+  if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 's') {
+    e.preventDefault(); saveToFile(e.shiftKey); return;
+  }
+  if (e.ctrlKey || e.metaKey || e.altKey) return;
+  if (['TEXTAREA', 'INPUT'].includes(document.activeElement.tagName)) return;
+  if (handleShortcut(e.key)) e.preventDefault();
+});
+
+// 出題用ショートカット（表示ウィンドウで押されたキーもここで処理する）
+function handleShortcut(key) {
+  const k = key.toLowerCase();
+  if (k === ' ') {
+    if (answerShown) $('nextBtn').onclick();          // 回答表示後は次の問題へ
+    else if (playing) togglePause();                  // 問題文の表示中は一時停止（音楽も一緒に止まる）
+    else if (audioPlaying) send({ type: 'stopAudio' });   // 問題文を出し終わった後に音楽が鳴っていれば止める
+    else if (playedIndex === current) $('answerBtn').onclick();   // 問題文を出し終わったら回答を表示
+    else play();
+  }
+  else if (k === 'f') $('fullBtn').onclick();
+  else if (k === 'a') $('answerBtn').onclick();
+  else if (k === 'c') $('clearBtn').onclick();
+  else if (k === 'n') $('nextBtn').onclick();
+  else if (k === 'i') toggleImageFull();
+  else if (k === 'h') $('hintBtn').onclick();
+  else if (k === 'o') judge(true);
+  else if (k === 'x') judge(false);
+  else return false;
+  return true;
+}
+window.addEventListener('message', e => {
+  if (e.data?.type !== 'key') return;
+  if (!isOpen()) displayWin = e.source;
+  if (e.source === displayWin) handleShortcut(String(e.data.key));
+});
+
+// ---------- 初期化 ----------
+applySettingsUI();
+renderPalette();
+renderSounds();
+select(0);
+updateFileInfo();
+// アプリ内に自動保存してある問題と効果音を読み込む
+idb.get('questions').then(q => {
+  if (Array.isArray(q) && q.length) { questions = q.map(normalize); select(0); }
+  storeLoaded = true;
+  save();   // 以前の保存場所（localStorage）からの引っ越しも兼ねる
+});
+idb.get('sounds').then(s => { if (s) { sounds = { correct: s.correct || null, wrong: s.wrong || null }; renderSounds(); } });
+</script>
+</body>
+</html>
